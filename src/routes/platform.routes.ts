@@ -14,6 +14,8 @@ const sensitiveLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20 }
 // ─── Công khai ──────────────────────────────────────────────────────────────
 router.post('/auth/login', loginLimiter, asyncHandler(c.login));
 router.get('/tenants/check-subdomain', publicLimiter, asyncHandler(c.checkSubdomain));
+router.post('/tenants/register', publicLimiter, asyncHandler(c.registerTenant));
+router.get('/plans/public', publicLimiter, asyncHandler(c.listPublicPlans));
 
 // ─── Cần đăng nhập Super Admin ──────────────────────────────────────────────
 router.use(apiLimiter, asyncHandler(async (req, res, next) => authenticatePlatform(req, res, next)));

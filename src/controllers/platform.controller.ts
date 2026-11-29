@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { z } from 'zod';
-import { Prisma } from '../generated/prisma';
+import { Prisma, LeadAiRecommendation } from '../generated/prisma';
 import { adminPrisma } from '../database/admin-db';
 import { generateToken } from '../utils/jwt.util';
 import { ApiError } from '../utils/apiError';
@@ -184,6 +184,155 @@ export const platformController = {
 
     auditPlatform(req, 'tenant.create', { tenant_id: result.tenant.id, subdomain: result.tenant.subdomain });
     res.status(201).json({ status: 'success', data: result });
+  },
+
+  async registerTenant(req: Request, res: Response) {
+    const input = parse(createTenantSchema, req.body);
+    const password_hash = await bcrypt.hash(input.admin.password, 12);
+
+    const existing = await adminPrisma.tenant.findUnique({
+      where: { subdomain: input.subdomain },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ApiError(409, 'Tên miền con (subdomain) này đã có trung tâm sử dụng');
+    }
+
+    const plan = input.plan_id
+      ? await adminPrisma.subscriptionPlan.findFirst({ where: { id: input.plan_id, is_active: true } })
+      : (await adminPrisma.subscriptionPlan.findFirst({ where: { is_active: true, code: 'pro' } })) ||
+        (await adminPrisma.subscriptionPlan.findFirst({ where: { is_active: true }, orderBy: { price_monthly: 'asc' } }));
+    if (input.plan_id && !plan) throw new ApiError(400, 'Gói dịch vụ không tồn tại');
+
+    const now = new Date();
+    const trialEnds = new Date(now.getTime() + TRIAL_DAYS * 86_400_000);
+
+    const result = await adminPrisma.$transaction(async (tx) => {
+      const tenant = await tx.tenant.create({
+        data: {
+          name: input.name,
+          subdomain: input.subdomain,
+          status: 'trial',
+          plan_id: plan?.id,
+          contact_email: input.contact_email || input.admin.email,
+          contact_phone: input.contact_phone,
+          trial_ends_at: trialEnds,
+        },
+      });
+      const admin = await tx.user.create({
+        data: {
+          tenant_id: tenant.id,
+          email: input.admin.email,
+          password_hash,
+          full_name: input.admin.full_name,
+          phone: input.contact_phone,
+          role: 'admin',
+          is_active: true,
+        },
+        select: { id: true, email: true, full_name: true, role: true },
+      });
+      if (plan) {
+        await tx.tenantSubscription.create({
+          data: {
+            tenant_id: tenant.id,
+            plan_id: plan.id,
+            status: 'active',
+            amount: 0,
+            period_start: now,
+            period_end: trialEnds,
+          },
+        });
+      }
+
+      // Seed starter course & classroom so newly provisioned center isn't empty
+      const c1 = await tx.course.create({
+        data: {
+          tenant_id: tenant.id,
+          name: 'IELTS Intensive 6.5+',
+          fee: new Prisma.Decimal(6500000),
+          description: 'Lộ trình bứt tốc IELTS mục tiêu 6.5 - 7.5',
+          total_sessions: 36,
+          is_active: true,
+        },
+      });
+
+      await tx.room.create({
+        data: {
+          tenant_id: tenant.id,
+          name: 'Phòng 101 - Innovation Lab',
+          capacity: 25,
+          equipment: 'Máy chiếu, Máy lạnh, Bảng thông minh',
+          is_active: true,
+        },
+      });
+
+      const sampleLead = await tx.lead.create({
+        data: {
+          tenant_id: tenant.id,
+          full_name: 'Nguyễn Thảo My',
+          phone: '0912345678',
+          email: 'thaomy.demo@example.com',
+          status: 'new',
+          course_id: c1.id,
+          lead_source: 'Facebook Ads',
+          study_purpose: 'Du học thạc sĩ',
+          occupation: 'Sinh viên năm cuối',
+          notes: 'Quan tâm khóa học IELTS cấp tốc, đã làm bài test thử đầu vào',
+        },
+      });
+
+      await tx.leadAiScore.create({
+        data: {
+          tenant_id: tenant.id,
+          lead_id: sampleLead.id,
+          probability_score: 0.88,
+          recommendation: LeadAiRecommendation.HOT_LEAD,
+          positive_factors: [
+            'Đã hoàn thành test đầu vào trực tuyến',
+            'Mục tiêu du học rõ ràng trong năm 2026',
+            'Tốc độ phản hồi tin nhắn < 15 phút',
+          ],
+          negative_factors: ['Cần hỗ trợ chia 2 đợt học phí'],
+        },
+      });
+
+      return { tenant, admin };
+    });
+
+    const token = generateToken({
+      userId: result.admin.id,
+      email: result.admin.email,
+      role: 'admin',
+      tenantId: result.tenant.id,
+      scope: 'tenant',
+    });
+
+    auditPlatform(req, 'tenant.self_register', { tenant_id: result.tenant.id, subdomain: result.tenant.subdomain });
+    res.status(201).json({
+      status: 'success',
+      data: {
+        tenant: result.tenant,
+        admin: result.admin,
+        token,
+      },
+    });
+  },
+
+  async listPublicPlans(_req: Request, res: Response) {
+    const plans = await adminPrisma.subscriptionPlan.findMany({
+      where: { is_active: true },
+      orderBy: { price_monthly: 'asc' },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        price_monthly: true,
+        max_students: true,
+        max_users: true,
+        features: true,
+      },
+    });
+    res.json({ status: 'success', data: plans });
   },
 
   async updateTenantStatus(req: Request, res: Response) {
