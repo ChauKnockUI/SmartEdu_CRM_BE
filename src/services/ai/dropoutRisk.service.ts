@@ -31,7 +31,7 @@ export class DropoutRiskService {
           include: { attendances: { where: { student_id: studentId }, select: { status: true } } },
         },
         assignments: { include: { submissions: { where: { student_id: studentId } } } },
-        tests: { include: { testResults: { where: { student_id: studentId } } } },
+        tests: { include: { testResults: { where: { student_id: studentId } }, schedule: { select: { status: true } } } },
         invoices: { where: { student_id: studentId }, include: { payments: true } },
       },
     });
@@ -49,7 +49,9 @@ export class DropoutRiskService {
     const scores: Array<number | null> = [];
     for (const test of classData.tests) {
       if (!test.test_date || storedDay(test.test_date) > today || test.createdAt > now) continue;
-      scores.push(normalizeScore(test.testResults[0]?.score, test.max_score));
+      const score = normalizeScore(test.testResults[0]?.score, test.max_score);
+      if (test.type === 'continuous' && (score === null || test.schedule?.status === 'cancelled')) continue;
+      scores.push(score);
     }
     for (const assignment of classData.assignments) {
       if (assignment.createdAt > now) continue;

@@ -10,6 +10,7 @@ export interface SessionAttendanceDetail {
   date: Date;
   startTime: Date | null;
   endTime: Date | null;
+  classId: number | null;
   className: string;
   lessonContent: string | null;
   notes: string | null;
@@ -103,6 +104,7 @@ export class AttendanceRepository {
       date: schedule.date,
       startTime: schedule.start_time,
       endTime: schedule.end_time,
+      classId: schedule.class_id,
       className: schedule.class.name,
       teacherName: schedule.teacher?.full_name || 'Chưa phân công',
       roomName: schedule.room?.name || 'Chưa phân công',
