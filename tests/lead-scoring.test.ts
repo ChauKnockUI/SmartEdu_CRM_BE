@@ -29,6 +29,28 @@ const response = { model_version: 'lead_staged_rf_3', api_contract_version: 'lea
   probability_score: 70, prediction: 'Converted', recommendation: 'WARM_LEAD',
   explanation: { positive_factors: [], negative_factors: [] }, explanation_status: 'unavailable' };
 
+const enrollment = { ...response, model_version: 'lead_enrollment_lr_6', assessment_basis: 'profile_only',
+  active_features: ['crm_lead_source'], explanation_status: 'model_coefficients' };
+
+it('validates active fields for the six-field model and preserves the public score horizon', () => {
+  expect(validLeadResponse({...enrollment, active_features: ['preferred_start', 'self_reported_channel']})).toBe(true);
+  expect(validLeadResponse({...enrollment, active_features: ['current_occupation', 'current_occupation']})).toBe(false);
+  expect(validLeadResponse({...enrollment, active_features: ['unsupported']})).toBe(false);
+  expect(validLeadResponse({...enrollment, prediction_horizon_days: 30})).toBe(false);
+});
+
+it('accepts only supported intake fields and keeps response-driven care independent of the intake rank', () => {
+  const intake = { ...response, model_version: 'lead_intake_lr_4', assessment_basis: 'profile_only',
+    active_features: ['Source_Group'] };
+  expect(validLeadResponse(intake)).toBe(true);
+  for (const active_features of [[], ['Goal_Group'], ['Source_Group','Source_Group']]) {
+    expect(validLeadResponse({...intake, active_features})).toBe(false);
+  }
+  expect(validLeadResponse({...intake, prediction_horizon_days:30})).toBe(false);
+  expect(validLeadResponse({...intake, assessment_basis:'profile_and_response'})).toBe(false);
+  expect(carePlan(snapshot,.95,now,true)).toEqual(carePlan(snapshot,.05,now,true));
+});
+
 describe('Lead conversion and early care are separate decisions', () => {
   it('prioritizes a low-probability lead for further consultation', () => {
     expect(carePlan(snapshot, .1, now)).toMatchObject({ priority: 'high', source: 'crm_rules' });
@@ -83,7 +105,7 @@ describe('Prediction contract, immutable snapshots and preservation on failure',
     });
     mocks.newest.mockResolvedValue(null);
     mocks.log.mockResolvedValue({ id: 10 });
-    mocks.post.mockResolvedValue({ data: response });
+    mocks.post.mockResolvedValue({ data: enrollment });
     mocks.upsert.mockResolvedValue({ probability_score: 70 });
     mocks.oldScore.mockResolvedValue({ probability_score: 55 });
   });
@@ -113,13 +135,19 @@ describe('Prediction contract, immutable snapshots and preservation on failure',
     expect(record?.features).toMatchObject({ Has_Contact_Activity: true, Call_Attempt_Count: 0, Activity_Count_7d: 0 });
   });
   it('rejects an AI response that uses an initial score for an already contacted lead', async () => {
-    mocks.post.mockResolvedValue({ data: { ...response, scoring_stage: 'initial', assessment_basis: 'profile_only' } });
+    mocks.post.mockResolvedValue({ data: { ...enrollment, scoring_stage: 'initial' } });
     const result = await leadScoringService.scoreLead(1);
     expect(result.model_status).toBe('unavailable');
     expect(mocks.upsert).not.toHaveBeenCalled();
   });
   it('persists a scoring-time snapshot and score within the same transaction', async () => {
+    const lead = await mocks.readLead();
+    mocks.readLead.mockResolvedValue({ ...lead, preferred_start: 'immediate', self_reported_channel: 'email' });
     const result = await leadScoringService.scoreLead(1);
+    expect(mocks.post).toHaveBeenCalledWith(expect.stringContaining('lead-v3'), {
+      course_interest: 'ielts 6.0', preferred_start: 'immediate', study_goal: 'improve',
+      self_reported_channel: 'email', crm_lead_source: 'google', current_occupation: 'unknown', has_contact_activity: true,
+    }, {timeout: 10000});
     expect(result).toMatchObject({ success: true, model_status: 'scored' });
     expect(mocks.log.mock.calls[0][0].data.input_data).toMatchObject({ snapshot_version: 'lead_snapshot_1', outcome_window_days: 30 });
     expect(mocks.lock.mock.calls[0]).toContain('lead-score:42:1');
@@ -148,6 +176,8 @@ describe('Prediction contract, immutable snapshots and preservation on failure',
       study_purpose: 'pass_exam', course: { name: 'IELTS' }, assigned_to: 1, notes: 'old' };
     expect(leadFingerprint(lead)).toBe(leadFingerprint({ ...lead, assigned_to: 2, notes: 'new' } as typeof lead));
     expect(leadFingerprint(lead)).not.toBe(leadFingerprint({ ...lead, study_purpose: 'study_abroad' }));
+    expect(leadFingerprint(lead)).not.toBe(leadFingerprint({ ...lead, preferred_start: 'immediate' }));
+    expect(leadFingerprint(lead)).not.toBe(leadFingerprint({ ...lead, self_reported_channel: 'email' }));
   });
   it('does not fabricate a zero score when reading a lead without history', async () => {
     mocks.readHistory.mockResolvedValue([]);

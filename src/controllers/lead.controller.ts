@@ -258,8 +258,9 @@ export class LeadController {
     async createLead(req: Request, res: Response) {
         try {
             const { full_name, phone, email, source, occupation, study_purpose, course_id } = req.body;
-            const allowedOccupations = ['student_y1_y2', 'student_y3_y4', 'working_professional'];
-            const allowedStudyPurposes = ['study_abroad', 'pass_exam', 'career_advancement'];
+            const allowedOccupations = ['student_y1_y2', 'student_y3_y4', 'working_professional', 'unemployed'];
+            const allowedStudyPurposes = ['study_abroad', 'pass_exam', 'career_advancement', 'knowledge gain',
+                'getting better jobs', 'required for continuing current job', 'required for getting promotion'];
 
             if (!full_name || typeof full_name !== 'string' || full_name.trim() === '') {
                 return res.status(400).json({
@@ -300,6 +301,8 @@ export class LeadController {
             }
 
             const newLead = await leadService.createLead({
+                preferred_start: req.body.preferred_start,
+                self_reported_channel: req.body.self_reported_channel,
                 full_name: full_name.trim(),
                 phone: phone.trim(),
                 email,
@@ -357,6 +360,8 @@ export class LeadController {
             }
 
             const updatedLead = await leadService.updateLead(Number(id), {
+                preferred_start: req.body.preferred_start,
+                self_reported_channel: req.body.self_reported_channel,
                 full_name,
                 phone,
                 email,

@@ -19,11 +19,14 @@ export interface LeadSnapshot {
 
 // Assignment, name and internal note edits must not invalidate an in-flight score.
 export function leadFingerprint(lead: { status: string; last_contacted: Date | null;
+  preferred_start?: string | null; self_reported_channel?: string | null;
   lead_source?: string | null; occupation?: string | null; study_purpose?: string | null; course?: { name: string } | null }) {
   const text = (value?: string | null) => value?.trim().toLowerCase() || 'unknown';
   return createHash('sha256').update(JSON.stringify({ source: text(lead.lead_source), occupation: text(lead.occupation),
     purpose: text(lead.study_purpose), course: text(lead.course?.name), status: lead.status,
-    last_contact: lead.last_contacted?.toISOString() || null })).digest('hex');
+    last_contact: lead.last_contacted?.toISOString() || null,
+    preferred_start: lead.preferred_start?.trim().toLowerCase() || undefined,
+    self_reported_channel: lead.self_reported_channel?.trim().toLowerCase() || undefined })).digest('hex');
 }
 export interface CarePlan {
   policy_version: string;
@@ -37,7 +40,7 @@ export interface CarePlan {
 }
 
 /** Priority is a workflow rule, not an estimate of treatment benefit. */
-export function carePlan(snapshot: LeadSnapshot, probability: number | null, now = new Date()): CarePlan {
+export function carePlan(snapshot: LeadSnapshot, probability: number | null, now = new Date(), intakeRank = false): CarePlan {
   const status = snapshot.lead_status;
   const engagement = snapshot.features.Last_Engagement_Status;
   const contact = snapshot.last_contact_at ? new Date(snapshot.last_contact_at) : null;
@@ -61,6 +64,7 @@ export function carePlan(snapshot: LeadSnapshot, probability: number | null, now
   if (status === 'interested' || status === 'trial' || engagement === 'positive_interaction') {
     return plan('high', 'Xác nhận khóa phù hợp, học phí và lịch tư vấn hoặc học thử.', 'Khách đang có tương tác hoặc nhu cầu rõ ràng.');
   }
+  if (intakeRank) return plan('normal', 'Thống nhất bước tư vấn tiếp theo theo phản hồi của khách.', 'Điểm hồ sơ hỗ trợ sắp thứ tự trong nhóm lead cần chăm sóc.');
   if (probability !== null && probability >= .8) return plan('high', 'Chủ động tư vấn lịch học và hướng dẫn đăng ký.', 'Điểm chuyển đổi đang cao.', 4);
   if (probability !== null && probability < .3) return plan('high', 'Tìm hiểu trở ngại và tư vấn lại khóa học phù hợp.', 'Điểm chuyển đổi thấp; cần bổ sung tư vấn thay vì bỏ qua lead.');
   return plan('normal', 'Gửi thông tin phù hợp và thống nhất lần liên hệ tiếp theo.',

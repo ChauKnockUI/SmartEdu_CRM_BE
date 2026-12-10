@@ -6,6 +6,8 @@ export interface AIModelInput {
   Occupation: string;
   Study_Purpose: string;
   Course_Interested: string;
+  preferred_start?: string | null;
+  self_reported_channel?: string | null;
   Call_Attempt_Count: number;
   Last_Engagement_Status: string;
   Days_Since_Created: number;
@@ -31,14 +33,26 @@ export interface AIModelResponse {
   explanation_status?: string;
 }
 
+export const ENROLLMENT_MODEL = 'lead_enrollment_lr_6';
+const enrollmentFields = ['course_interest', 'preferred_start', 'study_goal', 'self_reported_channel', 'crm_lead_source', 'current_occupation'];
+export function isIntakeRank(version?: string): boolean {
+  return version === ENROLLMENT_MODEL || version === 'lead_intake_lr_4';
+}
+
 export function validLeadResponse(value: any): value is AIModelResponse {
   if (!value || value.api_contract_version !== 'lead_scoring_3') return false;
   const source = value.model_version === 'lead_staged_rf_3' && value.score_type === 'public_dataset_model_score' && value.prediction_horizon_days === null;
   const crm = value.model_version === 'lead_crm_snapshot_rf_1' && value.score_type === 'crm_conversion_probability' && value.prediction_horizon_days === 30;
-  if (!source && !crm) return false;
+  const intake = isIntakeRank(value.model_version) && value.score_type === 'public_dataset_model_score' && value.prediction_horizon_days === null;
+  if (!source && !crm && !intake) return false;
   if (!['initial', 'post_contact'].includes(value.scoring_stage) || !Array.isArray(value.active_features)) return false;
   const profile = ['Source_Group', 'Occupation_Group', 'Goal_Group'];
-  if (source) {
+  if (intake) {
+    const fields = value.active_features;
+    const allowed = value.model_version === ENROLLMENT_MODEL ? enrollmentFields : ['Source_Group', 'Occupation_Group'];
+    if (value.assessment_basis !== 'profile_only' || !fields.length || fields.length > allowed.length ||
+        new Set(fields).size !== fields.length || fields.some((f: string) => !allowed.includes(f))) return false;
+  } else if (source) {
     const response = value.assessment_basis === 'profile_and_response';
     const expected = response ? [...profile, 'Engagement_Group'] : profile;
     if (!['profile_only', 'response_pending', 'profile_and_response'].includes(value.assessment_basis) ||
@@ -56,16 +70,25 @@ export function validLeadResponse(value: any): value is AIModelResponse {
 }
 
 export class LeadScoringApi {
-  private readonly AI_URL = process.env.AI_LEAD_SCORING_URL || 'http://127.0.0.1:8000/explain-lead-v2';
-  async fetchAiPrediction(payload: AIModelInput): Promise<AIModelResponse | null> {
+  private readonly AI_URL = (process.env.AI_LEAD_SCORING_URL || 'http://127.0.0.1:8000/explain-lead-v3')
+    .replace(/\/(predict|explain)-lead-v2\/?(?=[?#]|$)/, '/$1-lead-v3');
+  async fetchAiPrediction(payload: AIModelInput): Promise<AIModelResponse | 'insufficient_profile' | null> {
     try {
-      const response = await axios.post<unknown>(this.AI_URL, payload, { timeout: 10000 });
-      if (!validLeadResponse(response.data)) throw new Error('Invalid or outdated lead AI response');
+      const response = await axios.post<unknown>(this.AI_URL, {
+        course_interest: payload.Course_Interested, study_goal: payload.Study_Purpose,
+        crm_lead_source: payload.Lead_Source, current_occupation: payload.Occupation,
+        preferred_start: payload.preferred_start ?? null, self_reported_channel: payload.self_reported_channel ?? null,
+        has_contact_activity: payload.Has_Contact_Activity ?? (payload.Call_Attempt_Count > 0 || payload.Days_Since_Last_Activity != null),
+      }, { timeout: 10000 });
+      if (!validLeadResponse(response.data) || response.data.model_version !== ENROLLMENT_MODEL) throw new Error('Invalid or outdated lead AI response');
       if (payload.Has_Contact_Activity !== undefined && response.data.scoring_stage !== (payload.Has_Contact_Activity ? 'post_contact' : 'initial')) {
         throw new Error('AI scoring stage does not match observed contact history');
       }
       return response.data;
     } catch (error: any) {
+      if (error.response?.status === 422 && error.response.data?.detail?.code === 'insufficient_profile') {
+        return 'insufficient_profile';
+      }
       console.error('[LeadScoringApi]', error.message);
       // No synthetic zero: rule-based care remains available without a model.
       return null;

@@ -1,7 +1,7 @@
 import { Prisma, PredictionType } from '../../generated/prisma';
 import { prisma, withTenantTx } from '../../database/db';
 import { currentTenantId } from '../../database/tenant-context';
-import { validLeadResponse, type AIModelResponse } from './leadScoring.api';
+import { isIntakeRank, validLeadResponse, type AIModelResponse } from './leadScoring.api';
 import { SNAPSHOT_VERSION, OUTCOME_DAYS, carePlan, leadFingerprint, snapshotOutcome, type LeadSnapshot } from './leadScoring.policy';
 
 const DAY = 86_400_000;
@@ -36,6 +36,7 @@ export class LeadScoringRepository {
       features: {
         Lead_Source: normalized(lead.lead_source), Occupation: normalized(lead.occupation),
         Study_Purpose: normalized(lead.study_purpose), Course_Interested: normalized(lead.course?.name),
+        preferred_start: lead.preferred_start ?? null, self_reported_channel: lead.self_reported_channel ?? null,
         Call_Attempt_Count: calls.length, Last_Engagement_Status: statusAliases[engagement] || engagement,
         Days_Since_Created: Math.max(0, Math.floor((now.getTime() - lead.createdAt.getTime()) / DAY)),
         Answered_Call_Count: calls.filter(a => ['positive_interaction', 'interested_need_time', 'busy_call_back', 'rejected', 'high', 'medium', 'low'].includes(a.engagement_status || '')).length,
@@ -46,13 +47,14 @@ export class LeadScoringRepository {
     };
   }
 
-  async persistAssessment(leadId: number, snapshot: LeadSnapshot, prediction: AIModelResponse | null) {
+  async persistAssessment(leadId: number, snapshot: LeadSnapshot, prediction: AIModelResponse | null, insufficientProfile = false) {
     return withTenantTx(async tx => {
       const tenantId = currentTenantId();
       // Serialize score updates for this lead, including simultaneous automatic/manual scoring.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`lead-score:${tenantId}:${leadId}`}))`;
       const lead = await tx.lead.findFirst({ where: { id: leadId, tenant_id: tenantId }, select: {
         status: true, updatedAt: true, last_contacted: true, lead_source: true, occupation: true, study_purpose: true,
+        preferred_start: true, self_reported_channel: true,
         course: { select: { name: true } }, student: { select: { id: true } },
       } });
       if (!lead) throw Object.assign(new Error('Lead không còn tồn tại.'), { statusCode: 404 });
@@ -64,9 +66,9 @@ export class LeadScoringRepository {
       const superseded = (newest && newest.createdAt > new Date(snapshot.snapshot_at)) || changed;
       const status = lead.student ? 'enrolled' : lead.status;
       const closed = ['enrolled', 'lost'].includes(status);
-      const modelStatus = closed ? 'not_eligible' : superseded ? 'superseded' : prediction ? 'scored' : 'unavailable';
+      const modelStatus = closed ? 'not_eligible' : superseded ? 'superseded' : prediction ? 'scored' : insufficientProfile ? 'insufficient_profile' : 'unavailable';
       const probability = modelStatus === 'scored' ? prediction!.conversion_probability : null;
-      const care = carePlan({ ...snapshot, lead_status: status }, probability);
+      const care = carePlan({ ...snapshot, lead_status: status }, probability, undefined, isIntakeRank(prediction?.model_version));
       const result = { assessment_version: 'lead_assessment_1', model_status: modelStatus, model: prediction, care };
       await tx.aIPrediction.create({ data: {
         prediction_type: PredictionType.lead_score, reference_id: leadId,
@@ -123,10 +125,11 @@ export class LeadScoringRepository {
         scoring_stage: model?.scoring_stage || null,
         assessment_basis: model?.assessment_basis || null,
         active_features: model?.active_features || [],
+        model_version: model?.model_version || null,
         conversion_probability: probability,
         score_type: model?.score_type || null,
         prediction_horizon_days: model?.prediction_horizon_days ?? null,
-        care: carePlan(context, probability),
+        care: carePlan(context, probability, undefined, isIntakeRank(model?.model_version)),
       } };
     });
   }
