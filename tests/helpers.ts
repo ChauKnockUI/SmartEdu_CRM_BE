@@ -62,5 +62,6 @@ export const client = (t: TestTenant) => {
     post: (url: string, body: object = {}) => request(app).post(url).set(h()).send(body),
     put: (url: string, body: object = {}) => request(app).put(url).set(h()).send(body),
     patch: (url: string, body: object = {}) => request(app).patch(url).set(h()).send(body),
+    delete: (url: string) => request(app).delete(url).set(h()),
   };
 };

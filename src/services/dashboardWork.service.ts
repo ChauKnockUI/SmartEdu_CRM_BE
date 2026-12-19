@@ -6,9 +6,10 @@ import { studentReadScope, scheduleReadScope, type AcademicActor } from '../util
 import { sessionChangeInfo } from '../utils/sessionChanges';
 import { scheduleMoment } from '../utils/classScheduling';
 import { overdueAttendanceWhere } from '../utils/scheduleNotifications';
+import { finalGradeReminderService, gradebookLink, gradeLockDeadlineInstant, missingFinalText } from './finalGradeReminder.service';
 
 type WorkItem = { id: string; title: string; reason: string; since: Date | null; since_label: string;
-    action: string; action_label: string; waiting_days?: number; amount?: number };
+    action: string; action_label: string; waiting_days?: number; amount?: number; remind_class_id?: number };
 type Group = { key: string; label: string; description: string; count: () => Promise<number>;
     items: (skip: number, limit: number) => Promise<WorkItem[]> };
 const fail = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -112,6 +113,25 @@ export class DashboardWorkService {
                     reason: actor.role === 'sale' ? 'Chờ Admin xếp lớp hoặc cập nhật tình trạng học viên' : 'Chưa có lớp sắp mở/đang học',
                     since: item.createdAt, since_label: 'Hồ sơ tạo', action: `/lms/students/${item.id}?tab=classes`,
                     action_label: actor.role === 'sale' ? 'Xem hồ sơ' : 'Xem / Xếp lớp',
+                })),
+            });
+        }
+        if (actor.role === 'admin' || actor.role === 'teacher') {
+            const admin = actor.role === 'admin';
+            let unlocked: ReturnType<typeof finalGradeReminderService.overdue> | undefined;
+            const rows = () => unlocked ??= admin ? finalGradeReminderService.overdue(now) : finalGradeReminderService.forTeacher(actor.userId, now);
+            groups.push({ key: 'grade_lock', label: admin ? 'Lớp quá hạn khóa sổ điểm' : 'Sổ điểm cần khóa',
+                description: admin ? 'Lớp đã kết thúc quá 14 ngày nhưng sổ điểm chưa được khóa.'
+                    : 'Lớp đã kết thúc: nhập đủ điểm cuối khóa và khóa sổ điểm trong 14 ngày sau ngày kết thúc.',
+                count: async () => (await rows()).length,
+                items: async (skip, take) => (await rows()).slice(skip, skip + take).map(item => ({
+                    id: `class:${item.id}`, title: item.name,
+                    reason: [item.stage === 'overdue' && !admin ? 'Quá hạn' : item.stage === 'due_soon' ? 'Sắp đến hạn' : null,
+                        missingFinalText(item.missing),
+                        admin && !item.teacher_user_id ? 'Chưa có tài khoản giáo viên phụ trách' : null].filter(Boolean).join(' · '),
+                    since: gradeLockDeadlineInstant(item.end_date), since_label: 'Hạn khóa điểm',
+                    action: gradebookLink(item.id, item.missing), action_label: 'Mở sổ điểm',
+                    ...(admin && item.teacher_user_id ? { remind_class_id: item.id } : {}),
                 })),
             });
         }

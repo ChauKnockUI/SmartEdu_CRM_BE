@@ -1,4 +1,5 @@
 import type { DropoutRiskFeatures } from './dropoutRisk.api';
+export { scoreOutOfTen as normalizeScore } from '../../utils/gradebook';
 
 export const MAPPING_VERSION = 'crm_assessments_finance_to_uci_3';
 export const HYBRID_VERSION = 'hybrid_risk_2';
@@ -6,13 +7,6 @@ export const vietnamDay = (now: Date) => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(now);
 export const storedDay = (date: Date) => date.toISOString().slice(0, 10);
-
-export function normalizeScore(score: number | null | undefined, maxScore: number | null) {
-  if (score === null || score === undefined || !Number.isFinite(score)) return null;
-  if (maxScore !== null && (!Number.isFinite(maxScore) || maxScore <= 0)) return null;
-  const value = maxScore === null ? score : score / maxScore * 10;
-  return value >= 0 && value <= 10 ? value : null;
-}
 
 export function academicSnapshot(scores: Array<number | null>, completed: number, planned: number, passScore: number) {
   const observed = scores.filter((score): score is number => score !== null);

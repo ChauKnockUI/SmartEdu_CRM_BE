@@ -204,6 +204,8 @@ model Class {
   createdAt        DateTime          @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime          @updatedAt @db.Timestamptz(6)
   fee_plan_id      Int?
+  grades_locked_at DateTime?         @db.Timestamptz(6)
+  grades_locked_by Int?
   classEnrollments ClassEnrollment[]
   class_materials  class_materials[]
   course           Course?           @relation(fields: [course_id], references: [id])
@@ -320,6 +322,7 @@ model Schedule {
   is_attendance_unlocked Boolean        @default(false)
   attendance_unlocked_at DateTime?
   materials              class_materials[]
+  tests                  Test[]
 
   @@unique([tenant_id, id])
   @@unique([tenant_id, class_id, id])
@@ -353,6 +356,7 @@ model Test {
   tenant_id   Int          @default(dbgenerated("(NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::integer"))
   tenant      Tenant       @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
   class_id    Int
+  schedule_id Int?
   name        String       @db.VarChar(255)
   type        TestType
   max_score   Float?
@@ -361,10 +365,12 @@ model Test {
   updatedAt   DateTime     @updatedAt @db.Timestamptz(6)
   testResults TestResult[]
   class       Class        @relation(fields: [tenant_id, class_id], references: [tenant_id, id], onDelete: Cascade)
+  schedule    Schedule?    @relation(fields: [tenant_id, class_id, schedule_id], references: [tenant_id, class_id, id], onDelete: NoAction, onUpdate: Restrict)
 
   @@unique([tenant_id, id])
   @@index([tenant_id, class_id])
   @@index([tenant_id, test_date])
+  @@index([tenant_id, class_id, schedule_id])
   @@map("tests")
 }
 
@@ -376,6 +382,7 @@ model TestResult {
   student_id Int
   score      Float?
   feedback   String?
+  updated_by Int?
   createdAt  DateTime @default(now()) @db.Timestamptz(6)
   updatedAt  DateTime @updatedAt @db.Timestamptz(6)
   student    Student  @relation(fields: [tenant_id, student_id], references: [tenant_id, id], onDelete: Cascade)
@@ -685,6 +692,7 @@ enum TestType {
   midterm
   final
   assignment
+  continuous
 }
 
 enum AssignmentSubmissionStatus {

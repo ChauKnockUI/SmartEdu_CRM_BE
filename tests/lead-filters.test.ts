@@ -27,7 +27,7 @@ describe('Board filters and summary are evaluated server-side in the sale scope'
     const where = mocks.count.mock.calls[0][0];
     expect(where).toMatchObject({ course_id: 7, assigned_to: 12 });
     expect(where.AND[0].status.in).toEqual(['new', 'contacted', 'interested', 'trial']);
-    expect(where.AND[1].OR[0]).toEqual({ last_contacted: null });
+    expect(where.AND[0].OR[0]).toEqual({ last_contacted: null });
     expect(where.OR[0].full_name.contains).toBe('example');
   });
   it('uses the same criteria for aggregate statistics rather than just counting the loaded board page', async () => {

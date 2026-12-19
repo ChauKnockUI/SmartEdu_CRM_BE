@@ -367,7 +367,7 @@ class DashboardService {
     const student = await prisma.student.findUnique({ where: { user_id: userId } });
     if (!student) return emptyOverview('student');
 
-    const [schedules, attendances, missingAssignments, invoices, materials, enrollments] = await Promise.all([
+    const [schedules, attendances, invoices, materials, enrollments] = await Promise.all([
       prisma.schedule.findMany({
         where: {
           date: { gte: todayStart, lt: weekEnd },
@@ -381,7 +381,6 @@ class DashboardService {
         where: { student_id: student.id, schedule: attendanceStatsScheduleWhere(now) },
         select: { status: true },
       }),
-      prisma.assignmentSubmission.count({ where: { student_id: student.id, status: { in: ['missing', 'late'] } } }),
       prisma.invoice.findMany({
         where: { student_id: student.id },
         include: { payments: true, class: true },
@@ -416,7 +415,6 @@ class DashboardService {
         attendanceRate: attendance.rate,
         attendedSessions: attendance.present + attendance.late,
         absentSessions: attendance.absent,
-        missingAssignments,
       },
       charts: {},
       alerts: [],

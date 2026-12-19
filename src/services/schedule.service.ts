@@ -60,7 +60,7 @@ export class ScheduleService {
         const actor = { userId: user_id, role: role as AcademicActor['role'] };
         const rows = await prisma.schedule.findMany({
             where: role === 'teacher' ? { teacher: { user_id } } : scheduleReadScope(actor),
-            include: { class: true, room: true, attendances: {
+            include: { class: true, room: true, teacher: { select: { id: true, full_name: true } }, attendances: {
                 ...(!['admin', 'teacher'].includes(role) ? { where: { student: studentReadScope(actor) } } : {}),
             } },
             orderBy: { date: 'asc' },
