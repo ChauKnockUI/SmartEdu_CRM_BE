@@ -21,7 +21,7 @@ Response `/auth/login` và `/auth/me` **chưa** trả thông tin tenant. Cần b
 
 ## 2. AI service (`SmartEdu_CRM_AI`)
 
-Kết luận: **không phải sửa code**. `api_server.py` không đọc/ghi DB, chỉ nhận đặc trưng và trả dự đoán (`/predict-lead`, `/predict-lead-v2`, `/explain-lead-v2`, `/predict-dropout`). BE là nơi gọi và ghi `ai_predictions`, `lead_ai_scores` kèm `tenant_id` (đã qua RLS). BE gọi AI theo `AI_LEAD_SCORING_URL` và `AI_DROPOUT_RISK_URL`, giữ nguyên.
+Kết luận: **không phải sửa code**. `api_server.py` không đọc/ghi DB, chỉ nhận đặc trưng và trả dự đoán (`/predict-lead-v3` = `/explain-lead-v3` cho lead, `/predict-dropout`; các route lead v1/v2 đã gỡ). BE là nơi gọi và ghi `ai_predictions`, `lead_ai_scores` kèm `tenant_id` (đã qua RLS). BE gọi AI theo `AI_LEAD_SCORING_URL` và `AI_DROPOUT_RISK_URL`, giữ nguyên.
 
 Việc nên làm (hạ tầng, không đổi logic):
 - Giữ AI trong mạng nội bộ, **không công khai ra Internet** (endpoint hiện không có xác thực). Nếu buộc phải công khai: thêm header bí mật dùng chung `X-AI-Key`, kiểm tra ở FastAPI và gửi từ `leadScoring.api.ts`, `dropoutRisk.api.ts`.

@@ -10,7 +10,7 @@ vi.mock('../src/database/db', () => ({
     leadAiScore: { upsert: mocks.upsert, findUnique: mocks.oldScore } }),
 }));
 import { carePlan, snapshotOutcome, leadFingerprint, type LeadSnapshot } from '../src/services/ai/leadScoring.policy';
-import { validLeadResponse } from '../src/services/ai/leadScoring.api';
+import { validLeadResponse, toEnrollmentProfile } from '../src/services/ai/leadScoring.api';
 import { leadScoringService } from '../src/services/ai/leadScoring.service';
 import { leadScoringRepository } from '../src/services/ai/leadScoring.repository';
 
@@ -22,12 +22,12 @@ const snapshot: LeadSnapshot = {
     Last_Engagement_Status: 'unknown', Call_Attempt_Count: 1, Days_Since_Created: 1,
     Answered_Call_Count: 0, Activity_Count_7d: 1, Days_Since_Last_Activity: 0 },
 };
-const response = { model_version: 'lead_staged_rf_3', api_contract_version: 'lead_scoring_3',
-  scoring_stage: 'post_contact', assessment_basis: 'response_pending',
-  active_features: ['Source_Group', 'Occupation_Group', 'Goal_Group'],
+const response = { model_version: 'lead_enrollment_lr_6', api_contract_version: 'lead_scoring_3',
+  scoring_stage: 'post_contact', assessment_basis: 'profile_only',
+  active_features: ['crm_lead_source', 'current_occupation'],
   score_type: 'public_dataset_model_score', prediction_horizon_days: null, conversion_probability: .7, probability: .7,
   probability_score: 70, prediction: 'Converted', recommendation: 'WARM_LEAD',
-  explanation: { positive_factors: [], negative_factors: [] }, explanation_status: 'unavailable' };
+  explanation: { positive_factors: [], negative_factors: [] }, explanation_status: 'model_coefficients' };
 
 describe('Lead conversion and early care are separate decisions', () => {
   it('prioritizes a low-probability lead for further consultation', () => {
@@ -90,9 +90,17 @@ describe('Prediction contract, immutable snapshots and preservation on failure',
   it('accepts an explain-disabled model and rejects contradictory scores/horizons', () => {
     expect(validLeadResponse(response)).toBe(true);
     for (const override of [{ probability_score: 0 }, { prediction_horizon_days: 30 },
-      { recommendation: 'HOT_LEAD' }, { probability: NaN }, { model_version: 'v2' }]) {
+      { recommendation: 'HOT_LEAD' }, { probability: NaN }, { model_version: 'v2' }, { active_features: [] }, { active_features: ['Source_Group'] }]) {
       expect(validLeadResponse({ ...response, ...override })).toBe(false);
     }
+  });
+  it('sends only the six-field schema and skips unknown CRM values', async () => {
+    await leadScoringService.scoreLead(1);
+    const [url, body] = mocks.post.mock.calls[0];
+    expect(url).toContain('/explain-lead-v3');
+    expect(body).toEqual({ course_interest: 'ielts 6.0', study_goal: 'improve', crm_lead_source: 'google',
+      current_occupation: undefined, has_contact_activity: true });
+    expect(toEnrollmentProfile({ ...snapshot.features, Occupation: 'unknown' }).current_occupation).toBeUndefined();
   });
   it('counts observed interactions, ignores notes, and retains unknown inputs', async () => {
     const record = await leadScoringRepository.readSnapshot(1);
@@ -113,7 +121,7 @@ describe('Prediction contract, immutable snapshots and preservation on failure',
     expect(record?.features).toMatchObject({ Has_Contact_Activity: true, Call_Attempt_Count: 0, Activity_Count_7d: 0 });
   });
   it('rejects an AI response that uses an initial score for an already contacted lead', async () => {
-    mocks.post.mockResolvedValue({ data: { ...response, scoring_stage: 'initial', assessment_basis: 'profile_only' } });
+    mocks.post.mockResolvedValue({ data: { ...response, scoring_stage: 'initial' } });
     const result = await leadScoringService.scoreLead(1);
     expect(result.model_status).toBe('unavailable');
     expect(mocks.upsert).not.toHaveBeenCalled();
