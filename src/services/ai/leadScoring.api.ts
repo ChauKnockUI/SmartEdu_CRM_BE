@@ -31,19 +31,37 @@ export interface AIModelResponse {
   explanation_status?: string;
 }
 
+const ENROLLMENT_FIELDS = ['course_interest', 'preferred_start', 'study_goal', 'self_reported_channel', 'crm_lead_source', 'current_occupation'];
+
+/** Request body of the AI service's /explain-lead-v3 (extra fields are rejected there). */
+export interface EnrollmentProfileInput {
+  course_interest?: string;
+  study_goal?: string;
+  crm_lead_source?: string;
+  current_occupation?: string;
+  has_contact_activity: boolean;
+}
+
+// CRM snapshots use 'unknown' for missing values; omit them so the model skips the field.
+export function toEnrollmentProfile(input: AIModelInput): EnrollmentProfileInput {
+  const known = (value: string) => (value && value !== 'unknown' ? value : undefined);
+  return {
+    course_interest: known(input.Course_Interested), study_goal: known(input.Study_Purpose),
+    crm_lead_source: known(input.Lead_Source), current_occupation: known(input.Occupation),
+    has_contact_activity: input.Has_Contact_Activity ?? false,
+  };
+}
+
 export function validLeadResponse(value: any): value is AIModelResponse {
   if (!value || value.api_contract_version !== 'lead_scoring_3') return false;
-  const source = value.model_version === 'lead_staged_rf_3' && value.score_type === 'public_dataset_model_score' && value.prediction_horizon_days === null;
+  const source = value.model_version === 'lead_enrollment_lr_6' && value.score_type === 'public_dataset_model_score' && value.prediction_horizon_days === null;
   const crm = value.model_version === 'lead_crm_snapshot_rf_1' && value.score_type === 'crm_conversion_probability' && value.prediction_horizon_days === 30;
   if (!source && !crm) return false;
   if (!['initial', 'post_contact'].includes(value.scoring_stage) || !Array.isArray(value.active_features)) return false;
-  const profile = ['Source_Group', 'Occupation_Group', 'Goal_Group'];
   if (source) {
-    const response = value.assessment_basis === 'profile_and_response';
-    const expected = response ? [...profile, 'Engagement_Group'] : profile;
-    if (!['profile_only', 'response_pending', 'profile_and_response'].includes(value.assessment_basis) ||
-        expected.length !== value.active_features.length || expected.some(feature => !value.active_features.includes(feature))) return false;
-    if (value.scoring_stage === 'initial' && value.assessment_basis !== 'profile_only') return false;
+    // The six-field ranker scores the profile only; it must report at least one known field.
+    if (value.assessment_basis !== 'profile_only' || !value.active_features.length ||
+        !value.active_features.every((feature: unknown) => typeof feature === 'string' && ENROLLMENT_FIELDS.includes(feature))) return false;
   } else if (value.scoring_stage !== 'post_contact' || value.assessment_basis !== 'crm_history') return false;
   const p = value.conversion_probability;
   if (!Number.isFinite(p) || p < 0 || p > 1 || value.probability !== p) return false;
@@ -56,10 +74,10 @@ export function validLeadResponse(value: any): value is AIModelResponse {
 }
 
 export class LeadScoringApi {
-  private readonly AI_URL = process.env.AI_LEAD_SCORING_URL || 'http://127.0.0.1:8000/explain-lead-v2';
+  private readonly AI_URL = process.env.AI_LEAD_SCORING_URL || 'http://127.0.0.1:8000/explain-lead-v3';
   async fetchAiPrediction(payload: AIModelInput): Promise<AIModelResponse | null> {
     try {
-      const response = await axios.post<unknown>(this.AI_URL, payload, { timeout: 10000 });
+      const response = await axios.post<unknown>(this.AI_URL, toEnrollmentProfile(payload), { timeout: 10000 });
       if (!validLeadResponse(response.data)) throw new Error('Invalid or outdated lead AI response');
       if (payload.Has_Contact_Activity !== undefined && response.data.scoring_stage !== (payload.Has_Contact_Activity ? 'post_contact' : 'initial')) {
         throw new Error('AI scoring stage does not match observed contact history');

@@ -9,6 +9,7 @@ import { ApiError } from '../utils/apiError';
 import { platformService } from '../services/platform.service';
 import { auditPlatform } from '../utils/platformAudit';
 import { invalidateTenantCache, RESERVED_SUBDOMAINS, SUBDOMAIN_REGEX } from '../middlewares/tenant.middleware';
+import { invalidatePlatformAdminCache } from '../middlewares/platformAuth.middleware';
 
 const TRIAL_DAYS = 14;
 
@@ -285,7 +286,7 @@ export const platformController = {
         data: {
           tenant_id: tenant.id,
           lead_id: sampleLead.id,
-          probability_score: 0.88,
+          probability_score: 88, // thang 0–100
           recommendation: LeadAiRecommendation.HOT_LEAD,
           positive_factors: [
             'Đã hoàn thành test đầu vào trực tuyến',
@@ -348,11 +349,7 @@ export const platformController = {
   },
 
   async me(req: Request, res: Response) {
-    const admin = await adminPrisma.platformAdmin.findUnique({
-      where: { id: req.platformAdmin!.id },
-      select: { id: true, email: true, full_name: true, createdAt: true },
-    });
-    res.json({ status: 'success', data: admin });
+    res.json({ status: 'success', data: req.platformAdmin });
   },
 
   async changePassword(req: Request, res: Response) {
@@ -469,6 +466,7 @@ export const platformController = {
       data,
       select: { id: true, email: true, full_name: true, is_active: true },
     });
+    invalidatePlatformAdminCache(id);
     auditPlatform(req, 'admin.update', { target_id: id, fields: Object.keys(data) });
     res.json({ status: 'success', data: admin });
   },

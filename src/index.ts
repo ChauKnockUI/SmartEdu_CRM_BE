@@ -2,13 +2,15 @@ import 'dotenv/config';
 import { env } from './config/env';
 import { app } from './app';
 import { connectDB, disconnectDB } from './database/db';
-import { disconnectAdminDB } from './database/admin-db';
+import { adminPrisma, disconnectAdminDB } from './database/admin-db';
 import { startDropoutRiskJob } from './services/ai/dropoutRisk.job';
 import { startFinalGradeReminderJob } from './services/finalGradeReminder.job';
 
 const startServer = async () => {
   try {
     await connectDB();
+    // Mở sẵn kết nối quản trị để request đầu tiên không phải chờ bắt tay với database ở xa.
+    void adminPrisma.$connect().catch(() => undefined);
     const stopDropoutRiskJob = startDropoutRiskJob();
     const stopFinalGradeReminderJob = startFinalGradeReminderJob();
 
