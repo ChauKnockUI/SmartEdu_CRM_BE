@@ -40,9 +40,10 @@ export class LeadRepository {
         return await prisma.lead.count({ where });
     }
 
-    async findMany(where: Prisma.LeadWhereInput, skip: number, take: number, orderBy: any) {
-        return await prisma.lead.findMany({
-            where,
+    /** Pass `db` from withTenantTx to read inside that transaction (RLS applies; tenant_id is added for the index). */
+    async findMany(where: Prisma.LeadWhereInput, skip: number, take: number, orderBy: any, db?: Prisma.TransactionClient) {
+        return await (db ?? prisma).lead.findMany({
+            where: db ? { AND: [where, { tenant_id: currentTenantId() }] } : where,
             skip,
             take,
             orderBy,

@@ -100,6 +100,18 @@ const emptyOverview = (role: Role) => ({
   lists: {},
 });
 
+/** Học viên cần quan tâm; phạm vi theo vai trò đã được `getSnapshots` giới hạn. */
+const attentionView = (snapshots: Awaited<ReturnType<typeof dropoutRiskRepository.getSnapshots>>, limit = 5) => {
+  const rows = dropoutAttention(snapshots);
+  return {
+    supportCases: rows.length,
+    attentionStudents: rows.slice(0, limit).map((item) => ({
+      id: `${item.class_id}:${item.student_id}`, name: item.full_name, className: item.class_name, risk: item,
+      action: `/lms/students/${item.student_id}?tab=classes&risk_class=${item.class_id}`,
+    })),
+  };
+};
+
 class DashboardService {
   async getOverview(userId: number, role: Role) {
     switch (role) {
@@ -179,16 +191,18 @@ class DashboardService {
     ), dropoutRiskRepository.getSnapshots({ userId, role: 'admin' })]);
 
     const revenueLast6Months = months.map((m, i) => ({ month: m.month, revenue: toNumber(row.revenue[i]) }));
+    const attention = attentionView(snapshots);
     const highRiskCount = snapshots.filter(item => item.risk_level === 'high').length;
 
     return {
       role: 'admin' as const,
-      links: { newLeads: leadMonth.link, conversionRate: '/crm/leads?tab=funnel' },
+      links: { newLeads: leadMonth.link, conversionRate: '/crm/leads?tab=funnel', dropoutAttention: '/ai/predictions?risk_level=attention' },
       kpis: {
         newLeads: row.new_leads,
         conversionRate: row.total_leads ? Math.round(row.converted_leads / row.total_leads * 1000) / 10 : 0,
         activeStudents: row.active_students,
         monthRevenue: revenueLast6Months[revenueLast6Months.length - 1].revenue,
+        supportCases: attention.supportCases,
       },
       charts: {
         revenueLast6Months,
@@ -201,14 +215,14 @@ class DashboardService {
         { id: 'stale-leads', type: 'warning' as AlertType, title: `${row.stale_leads} lead cần chăm sóc: chưa liên hệ hoặc đã quá 3 ngày`, action: '/crm/leads?needs_care=true' },
       ],
       activities: row.activities.map((a) => mapActivity({ ...a, createdAt: new Date(a.createdAt) })),
-      lists: {},
+      lists: { attentionStudents: attention.attentionStudents },
     };
   }
 
   private async getSaleOverview(userId: number) {
     const now = new Date();
     const careWhere: Prisma.LeadWhereInput = { assigned_to: userId, ...leadNeedsCareWhere(now) };
-    const [myLeads, converted, needsCare, newLeads, careLeads, debts, activities] = await Promise.all([
+    const [myLeads, converted, needsCare, newLeads, careLeads, debts, activities, snapshots] = await Promise.all([
       prisma.lead.count({ where: { assigned_to: userId } }),
       prisma.lead.count({ where: { assigned_to: userId, status: 'enrolled' } }),
       prisma.lead.count({ where: careWhere }),
@@ -224,7 +238,10 @@ class DashboardService {
       }),
       invoiceService.getDebts({ userId, role: 'sale' }),
       this.getRecentActivities(userId),
+      dropoutRiskRepository.getSnapshots({ userId, role: 'sale' }),
     ]);
+    // Sale không mở được trang Cảnh báo bỏ học nên nhận đủ danh sách, FE tự phân trang.
+    const attention = attentionView(snapshots, snapshots.length);
 
     const totalDebt = debts.reduce((sum, item: any) => sum + moneyCents(item.debt_amount), 0) / 100;
     const priorityLeads = newLeads.map((lead) => ({
@@ -243,6 +260,7 @@ class DashboardService {
         conversionRate: myLeads ? Math.round(converted / myLeads * 1000) / 10 : 0,
         debtToCollect: totalDebt,
         debtCases: debts.length,
+        supportCases: attention.supportCases,
       },
       charts: {},
       alerts: [],
@@ -266,6 +284,7 @@ class DashboardService {
           action: `/finance/payments?invoice_id=${item.invoice_id}`,
         })),
         upsell: [],
+        attentionStudents: attention.attentionStudents,
       },
     };
   }
@@ -318,7 +337,7 @@ class DashboardService {
 
     const studentIds = new Set(classes.flatMap((item) => item.classEnrollments.map((enrollment) => enrollment.student_id)));
     const attendance = summarizeAttendance(attendances);
-    const attentionStudents = dropoutAttention(snapshots);
+    const attention = attentionView(snapshots);
 
     return {
       role: 'teacher' as const,
@@ -329,7 +348,7 @@ class DashboardService {
         students: studentIds.size,
         sessionsThisWeek: weekSchedules.length,
         attendanceRate: attendance.rate,
-        supportCases: attentionStudents.length,
+        supportCases: attention.supportCases,
       },
       charts: {},
       alerts: [],
@@ -338,10 +357,7 @@ class DashboardService {
         todayClasses: todaySchedules.map((schedule) => this.mapSchedule(schedule)),
         upcomingSessions: weekSchedules.filter(schedule => schedule.start_time && scheduleMoment(schedule.date, schedule.start_time) > now)
           .map((schedule) => this.mapSchedule(schedule)),
-        attentionStudents: attentionStudents.slice(0, 6).map((item) => ({
-          id: `${item.class_id}:${item.student_id}`, name: item.full_name, className: item.class_name, risk: item,
-          action: `/lms/students/${item.student_id}?tab=classes&risk_class=${item.class_id}`,
-        })),
+        attentionStudents: attention.attentionStudents,
         materials: materials.map((item) => ({
           id: item.id,
           classId: item.class_id,
