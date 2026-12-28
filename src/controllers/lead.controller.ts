@@ -258,7 +258,7 @@ export class LeadController {
     async createLead(req: Request, res: Response) {
         try {
             const { full_name, phone, email, source, occupation, study_purpose, course_id } = req.body;
-            const allowedOccupations = ['student_y1_y2', 'student_y3_y4', 'working_professional'];
+            const allowedOccupations = ['high_school', 'student_y1_y2', 'student_y3_y4', 'working_professional', 'unemployed', 'other'];
             const allowedStudyPurposes = ['study_abroad', 'pass_exam', 'career_advancement'];
 
             if (!full_name || typeof full_name !== 'string' || full_name.trim() === '') {

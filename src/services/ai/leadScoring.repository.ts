@@ -87,10 +87,11 @@ export class LeadScoringRepository {
 
   async decorateLeads<T extends { id: number; status: string; createdAt: Date; updatedAt: Date; last_contacted: Date | null;
     lead_source?: string | null; occupation?: string | null; study_purpose?: string | null; course?: { name: string } | null;
-    aiScore: { probability_score: number; scored_at: Date } | null }>(leads: T[]) {
+    aiScore: { probability_score: number; scored_at: Date } | null }>(leads: T[], db?: Prisma.TransactionClient) {
     if (!leads.length) return [];
-    const history = await prisma.aIPrediction.findMany({
-      where: { prediction_type: PredictionType.lead_score, reference_id: { in: leads.map(l => l.id) } },
+    // Inside a caller's tenant transaction (`db`) the tenant filter is written out; `prisma` adds it itself.
+    const history = await (db ?? prisma).aIPrediction.findMany({
+      where: { prediction_type: PredictionType.lead_score, reference_id: { in: leads.map(l => l.id) }, ...(db ? { tenant_id: currentTenantId() } : {}) },
       distinct: ['reference_id'], orderBy: [{ reference_id: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
       select: { reference_id: true, input_data: true, result_data: true },
     });
