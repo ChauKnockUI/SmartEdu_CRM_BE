@@ -6,6 +6,8 @@ export interface AIModelInput {
   Occupation: string;
   Study_Purpose: string;
   Course_Interested: string;
+  preferred_start?: string;
+  self_reported_channel?: string;
   Call_Attempt_Count: number;
   Last_Engagement_Status: string;
   Days_Since_Created: number;
@@ -36,6 +38,8 @@ const ENROLLMENT_FIELDS = ['course_interest', 'preferred_start', 'study_goal', '
 /** Request body of the AI service's /explain-lead-v3 (extra fields are rejected there). */
 export interface EnrollmentProfileInput {
   course_interest?: string;
+  preferred_start?: string;
+  self_reported_channel?: string;
   study_goal?: string;
   crm_lead_source?: string;
   current_occupation?: string;
@@ -44,8 +48,9 @@ export interface EnrollmentProfileInput {
 
 // CRM snapshots use 'unknown' for missing values; omit them so the model skips the field.
 export function toEnrollmentProfile(input: AIModelInput): EnrollmentProfileInput {
-  const known = (value: string) => (value && value !== 'unknown' ? value : undefined);
+  const known = (value?: string) => (value && value !== 'unknown' ? value : undefined);
   return {
+    preferred_start: known(input.preferred_start), self_reported_channel: known(input.self_reported_channel),
     course_interest: known(input.Course_Interested), study_goal: known(input.Study_Purpose),
     crm_lead_source: known(input.Lead_Source), current_occupation: known(input.Occupation),
     has_contact_activity: input.Has_Contact_Activity ?? false,

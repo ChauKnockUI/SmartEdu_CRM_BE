@@ -76,6 +76,8 @@ model Lead {
   lead_source    String?        @default("other") @db.VarChar(255)
   occupation     String?        @db.VarChar(255)
   study_purpose  String?        @db.VarChar(255)
+  preferred_start String?       @db.VarChar(255)
+  self_reported_channel String? @db.VarChar(255)
   activities     LeadActivity[]
   aiScore        LeadAiScore?
   assignedUser   User?          @relation("LeadAssignee", fields: [assigned_to], references: [id])

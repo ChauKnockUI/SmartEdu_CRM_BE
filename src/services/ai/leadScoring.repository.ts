@@ -35,6 +35,7 @@ export class LeadScoringRepository {
       last_contact_at: lastContact?.toISOString() || null, outcome_window_days: OUTCOME_DAYS,
       features: {
         Lead_Source: normalized(lead.lead_source), Occupation: normalized(lead.occupation),
+        preferred_start: normalized(lead.preferred_start), self_reported_channel: normalized(lead.self_reported_channel),
         Study_Purpose: normalized(lead.study_purpose), Course_Interested: normalized(lead.course?.name),
         Call_Attempt_Count: calls.length, Last_Engagement_Status: statusAliases[engagement] || engagement,
         Days_Since_Created: Math.max(0, Math.floor((now.getTime() - lead.createdAt.getTime()) / DAY)),
@@ -53,6 +54,7 @@ export class LeadScoringRepository {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`lead-score:${tenantId}:${leadId}`}))`;
       const lead = await tx.lead.findFirst({ where: { id: leadId, tenant_id: tenantId }, select: {
         status: true, updatedAt: true, last_contacted: true, lead_source: true, occupation: true, study_purpose: true,
+        preferred_start: true, self_reported_channel: true,
         course: { select: { name: true } }, student: { select: { id: true } },
       } });
       if (!lead) throw Object.assign(new Error('Lead không còn tồn tại.'), { statusCode: 404 });
@@ -86,7 +88,8 @@ export class LeadScoringRepository {
   }
 
   async decorateLeads<T extends { id: number; status: string; createdAt: Date; updatedAt: Date; last_contacted: Date | null;
-    lead_source?: string | null; occupation?: string | null; study_purpose?: string | null; course?: { name: string } | null;
+    lead_source?: string | null; occupation?: string | null; study_purpose?: string | null;
+    preferred_start?: string | null; self_reported_channel?: string | null; course?: { name: string } | null;
     aiScore: { probability_score: number; scored_at: Date } | null }>(leads: T[], db?: Prisma.TransactionClient) {
     if (!leads.length) return [];
     // Inside a caller's tenant transaction (`db`) the tenant filter is written out; `prisma` adds it itself.

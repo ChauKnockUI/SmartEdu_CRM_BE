@@ -19,11 +19,14 @@ export interface LeadSnapshot {
 
 // Assignment, name and internal note edits must not invalidate an in-flight score.
 export function leadFingerprint(lead: { status: string; last_contacted: Date | null;
-  lead_source?: string | null; occupation?: string | null; study_purpose?: string | null; course?: { name: string } | null }) {
+  lead_source?: string | null; occupation?: string | null; study_purpose?: string | null;
+  preferred_start?: string | null; self_reported_channel?: string | null; course?: { name: string } | null }) {
   const text = (value?: string | null) => value?.trim().toLowerCase() || 'unknown';
   return createHash('sha256').update(JSON.stringify({ source: text(lead.lead_source), occupation: text(lead.occupation),
     purpose: text(lead.study_purpose), course: text(lead.course?.name), status: lead.status,
-    last_contact: lead.last_contacted?.toISOString() || null })).digest('hex');
+    last_contact: lead.last_contacted?.toISOString() || null,
+    preferred_start: lead.preferred_start?.trim().toLowerCase() || undefined,
+    self_reported_channel: lead.self_reported_channel?.trim().toLowerCase() || undefined })).digest('hex');
 }
 export interface CarePlan {
   policy_version: string;

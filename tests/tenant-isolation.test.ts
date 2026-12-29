@@ -161,6 +161,9 @@ describe('IDOR / cách ly dữ liệu', () => {
       .set(auth(SUB_A, token))
       .send({
         full_name: 'Forged',
+        email: 'forged@iso.test',
+        preferred_start: 'immediate',
+        self_reported_channel: 'word of mouth',
         phone: '0900000000',
         source: 'other',
         occupation: 'working_professional',
@@ -171,6 +174,7 @@ describe('IDOR / cách ly dữ liệu', () => {
     expect(res.status).toBeLessThan(300);
     const forged = await adminPrisma.lead.findFirst({ where: { full_name: 'Forged' } });
     expect(forged?.tenant_id).toBe(tA);
+    expect(forged).toMatchObject({ preferred_start: 'immediate', self_reported_channel: 'word of mouth' });
   });
 });
 
@@ -185,6 +189,7 @@ describe('ghi chéo tenant', () => {
       .set(auth(SUB_A, token))
       .send({
         full_name: 'CrossRef',
+        email: 'cross@iso.test',
         phone: '0900000001',
         source: 'other',
         occupation: 'working_professional',

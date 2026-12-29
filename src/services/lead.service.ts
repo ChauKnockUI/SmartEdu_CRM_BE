@@ -35,6 +35,8 @@ export interface CreateLeadInput {
     source?: string;
     occupation?: string;
     study_purpose?: string;
+    preferred_start?: string | null;
+    self_reported_channel?: string | null;
     course_id?: number;
 }
 
@@ -47,6 +49,8 @@ export interface UpdateLeadInput {
     notes?: string;
     occupation?: string;
     study_purpose?: string;
+    preferred_start?: string | null;
+    self_reported_channel?: string | null;
     source?: string;
     course_id?: number;
     lost_reason?: string;
@@ -79,6 +83,8 @@ export interface ConvertLeadInput {
 }
 
 const leadContactSchema = z.object({
+    preferred_start: z.string().trim().max(255).nullish(),
+    self_reported_channel: z.string().trim().max(255).nullish(),
     full_name: z.string().trim().min(1, 'Nhập họ tên').max(255, 'Họ tên tối đa 255 ký tự'),
     phone: z.string().trim().regex(/^[0-9]{10}$/, 'Số điện thoại phải có đúng 10 chữ số'),
     email: z.string().trim().min(1, 'Nhập email').max(255, 'Email tối đa 255 ký tự').email('Email không hợp lệ'),
@@ -290,6 +296,8 @@ export class LeadService {
             full_name: contact.data.full_name,
             phone: contact.data.phone,
             email: contact.data.email,
+            preferred_start: contact.data.preferred_start,
+            self_reported_channel: contact.data.self_reported_channel,
             lead_source: data.source,
             occupation: data.occupation,
             study_purpose: data.study_purpose,
@@ -396,7 +404,7 @@ export class LeadService {
         }
 
         const aiFeatureTriggers: (keyof UpdateLeadInput)[] = [
-            'status', 'occupation', 'study_purpose', 'source', 'course_id'
+            'status', 'occupation', 'study_purpose', 'source', 'course_id', 'preferred_start', 'self_reported_channel'
         ];
 
         const shouldScore = aiFeatureTriggers.some(field => data[field] !== undefined);

@@ -306,6 +306,8 @@ export class LeadController {
                 source,
                 occupation,
                 study_purpose,
+                preferred_start: req.body.preferred_start,
+                self_reported_channel: req.body.self_reported_channel,
                 course_id: course_id ? Number(course_id) : undefined
             });
 
@@ -366,6 +368,8 @@ export class LeadController {
                 notes,
                 occupation,
                 study_purpose,
+                preferred_start: req.body.preferred_start,
+                self_reported_channel: req.body.self_reported_channel,
                 source,
                 course_id,
                 lost_reason

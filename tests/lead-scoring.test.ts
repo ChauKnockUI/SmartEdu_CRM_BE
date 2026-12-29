@@ -102,6 +102,16 @@ describe('Prediction contract, immutable snapshots and preservation on failure',
       current_occupation: undefined, has_contact_activity: true });
     expect(toEnrollmentProfile({ ...snapshot.features, Occupation: 'unknown' }).current_occupation).toBeUndefined();
   });
+  it('forwards enrollment fields and invalidates a score when either answer changes', async () => {
+    const lead = await mocks.readLead();
+    const answers = { preferred_start: 'immediate', self_reported_channel: 'word of mouth' };
+    mocks.readLead.mockResolvedValue({ ...lead, ...answers });
+    await leadScoringService.scoreLead(1);
+    expect(mocks.post.mock.calls[0][1]).toMatchObject(answers);
+    for (const key of Object.keys(answers)) {
+      expect(leadFingerprint({ ...lead, ...answers, [key]: null })).not.toBe(leadFingerprint({ ...lead, ...answers }));
+    }
+  });
   it('counts observed interactions, ignores notes, and retains unknown inputs', async () => {
     const record = await leadScoringRepository.readSnapshot(1);
     expect(record?.features).toMatchObject({ Occupation: 'unknown', Study_Purpose: 'improve',

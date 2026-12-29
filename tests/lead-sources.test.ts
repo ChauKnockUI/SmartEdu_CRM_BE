@@ -41,11 +41,21 @@ describe('Lead sources share one catalog and preserve stored codes', () => {
 
   it.each(LEAD_SOURCES)('uses the exact database code $value for create, edit and display', async source => {
     const sources = await leadService.getLeadSources();
-    await leadService.createLead({ full_name: 'Example', source: source.value });
+    await leadService.createLead({ full_name: 'Example', phone: '0901234567', email: 'lead@example.com', source: source.value });
     await leadService.updateLead(1, { source: source.value });
     expect(mocks.create.mock.calls[0][0].lead_source).toBe(source.value);
     expect(mocks.update.mock.calls[0][1].lead_source).toBe(source.value);
     expect(sources.find(option => option.value === source.value)?.label).toBe(source.label);
+  });
+
+  it('saves optional enrollment answers and rescores when cleared', async () => {
+    const answers = { preferred_start: 'immediate', self_reported_channel: 'online search' };
+    await leadService.createLead({ full_name: 'Example', phone: '0901234567', email: 'lead@example.com', ...answers });
+    expect(mocks.create.mock.calls[0][0]).toMatchObject(answers);
+    const cleared = { preferred_start: null, self_reported_channel: null };
+    await leadService.updateLead(1, cleared);
+    expect(mocks.update.mock.calls[0][1]).toMatchObject(cleared);
+    expect(mocks.score).toHaveBeenCalledTimes(2);
   });
 
   it('preserves an existing historical source during unrelated edits, without offering it for new leads', async () => {
