@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
+// Repository calls are mocked, so keep their transaction local to this unit test.
+vi.mock('../src/database/db', () => ({
+  withTenantTx: async (fn: (tx: object) => Promise<unknown>) => fn({}),
+}));
+
 const mocks = vi.hoisted(() => ({ count: vi.fn(), list: vi.fn(), aggregate: vi.fn() }));
 vi.mock('../src/repositories/lead.repository', () => ({ leadRepository: { count: mocks.count, findMany: mocks.list, getFunnelAggregates: mocks.aggregate } }));
 vi.mock('../src/services/ai/leadScoring.service', () => ({ leadScoringService: {} }));

@@ -151,6 +151,9 @@ describe('điểm danh (upsert hàng loạt trong transaction)', () => {
     const cls = await adminPrisma.class.findFirstOrThrow({ where: { name: 'Lớp A1' } });
     s1 = (await mkStudent(A.id, 'att1@biz.test')).id;
     s2 = (await mkStudent(A.id, 'att2@biz.test')).id;
+    await adminPrisma.classEnrollment.createMany({
+      data: [s1, s2].map(student_id => ({ tenant_id: A.id, class_id: cls.id, student_id })),
+    });
     scheduleId = (
       await adminPrisma.schedule.create({
         data: { tenant_id: A.id, class_id: cls.id, date: new Date(), status: 'scheduled' },
@@ -202,8 +205,11 @@ describe('điểm danh (upsert hàng loạt trong transaction)', () => {
 
 describe('chuyển lead thành học viên (transaction)', () => {
   const convert = async (t: TestTenant, c: ReturnType<typeof client>, email: string) => {
+    const sale = await adminPrisma.user.create({
+      data: { tenant_id: t.id, full_name: 'Sale', email: 'sale@biz.test', password_hash: 'unused', role: 'sale' },
+    });
     const lead = await adminPrisma.lead.create({
-      data: { tenant_id: t.id, full_name: 'Lead Convert', phone: '0900000009', email },
+      data: { tenant_id: t.id, assigned_to: sale.id, full_name: 'Lead Convert', phone: '0900000009', email },
     });
     return { lead, res: await c.post(`/api/leads/${lead.id}/convert`, { email }) };
   };

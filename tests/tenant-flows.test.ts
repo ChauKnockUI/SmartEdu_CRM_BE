@@ -134,7 +134,7 @@ describe('phễu bán hàng gom phía DB', () => {
         });
       }
     };
-    await mk({ status: 'new', course_id: course.id, lead_source: 'other', last_contacted: null }, 0.5);
+    await mk({ status: 'new', course_id: course.id, lead_source: 'other', last_contacted: null }, 50);
     await mk({ status: 'new', lead_source: 'other', last_contacted: new Date() });
     await mk({ status: 'enrolled', course_id: course.id, lead_source: 'facebook' }, 80);
     // lead của tenant khác không được lọt vào số liệu
